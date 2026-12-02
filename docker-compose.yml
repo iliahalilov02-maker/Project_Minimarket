@@ -1,0 +1,79 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "1234"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app"]
+      interval: 5s
+      retries: 10
+    networks: [mm]
+
+  users:
+    build: ./users
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:1234@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [mm]
+
+  products:
+    build: ./products
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:1234@db:5432/app
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [mm]
+
+  orders:
+    build: ./orders
+    environment:
+      DATABASE_URL: postgresql+psycopg2://postgres:1234@db:5432/app
+      USERS_URL: http://users:8000
+      PRODUCTS_URL: http://products:8000
+    depends_on:
+      db:
+        condition: service_healthy
+      users:
+        condition: service_started
+      products:
+        condition: service_started
+    networks: [mm]
+
+  # ПЕРВЫЙ ФРОНТЕНД
+  frontend:
+    build: ./frontend
+    networks: [mm]
+
+  # ВТОРОЙ ФРОНТЕНД (ДЛЯ ВТОРОГО СЕРВЕРА)
+  frontend-2:
+    build: ./frontend
+    networks: [mm]
+
+  gateway:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:8080"
+      - "8081:8081"  # <-- ДОБАВИЛИ ПОРТ ДЛЯ ВТОРОГО СЕРВЕРА
+    depends_on: 
+      - users
+      - products
+      - orders
+      - frontend
+      - frontend-2  # <-- ДОБАВИЛИ ЗАВИСИМОСТЬ
+    networks: [mm]
+
+volumes:
+  db_data:
+
+networks:
+  mm:
+    driver: bridge
